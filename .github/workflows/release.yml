@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package release
+        run: |
+          cd target/release
+          tar -czf scribe-${{ github.ref_name }}-aarch64-apple-darwin.tar.gz scribe scribe-audio-tap
+
+      - name: Compute SHA256
+        id: sha
+        run: |
+          SHA=$(shasum -a 256 target/release/scribe-${{ github.ref_name }}-aarch64-apple-darwin.tar.gz | awk '{print $1}')
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "SHA256: $SHA"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/scribe-${{ github.ref_name }}-aarch64-apple-darwin.tar.gz
+          body: |
+            ## Install
+
+            ```bash
+            brew tap jknehr/scribe
+            brew install scribe
+            ```
+
+            Or download the binary directly from the assets below.
+
+            **SHA256:** `${{ steps.sha.outputs.sha256 }}`
+
+      - name: Update Homebrew formula
+        env:
+          TAP_REPO_TOKEN: ${{ secrets.TAP_REPO_TOKEN }}
+        if: env.TAP_REPO_TOKEN != ''
+        run: |
+          VERSION="${{ github.ref_name }}"
+          SHA="${{ steps.sha.outputs.sha256 }}"
+          URL="https://github.com/jknehr/scribe/releases/download/${VERSION}/scribe-${VERSION}-aarch64-apple-darwin.tar.gz"
+
+          git clone https://x-access-token:${TAP_REPO_TOKEN}@github.com/jknehr/homebrew-scribe.git /tmp/homebrew-scribe
+
+          cat > /tmp/homebrew-scribe/Formula/scribe.rb << FORMULA
+          class Scribe < Formula
+            desc "Local-first meeting recorder with live transcription and LLM summarization"
+            homepage "https://github.com/jknehr/scribe"
+            url "${URL}"
+            sha256 "${SHA}"
+            license any_of: ["MIT", "Apache-2.0"]
+            version "${VERSION#v}"
+
+            depends_on :macos
+            depends_on arch: :arm64
+
+            def install
+              bin.install "scribe"
+              bin.install "scribe-audio-tap"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/scribe --version")
+            end
+          end
+          FORMULA
+
+          cd /tmp/homebrew-scribe
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/scribe.rb
+          git commit -m "Update scribe to ${VERSION}"
+          git push

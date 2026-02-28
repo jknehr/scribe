@@ -1,0 +1,23 @@
+# Rust
+/target
+
+# Swift
+audio-tap/.build
+audio-tap/.swiftpm
+
+# Editor
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# Environment
+.env
+
+# Claude Code
+.claude
+
+# Local scribe data
+.scribe/
